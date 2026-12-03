@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -13,6 +15,7 @@ import 'package:gopady/core/services/fcm_service.dart';
 import 'package:gopady/core/services/realtime_service.dart';
 import 'package:gopady/src/auth/repositories/auth_repository.dart';
 import 'package:gopady/core/utils/app_logger.dart';
+import 'package:gopady/core/utils/location_helper.dart';
 import 'package:gopady/src/auth/viewmodels/auth_state.dart';
 import 'package:gopady/src/auth/viewmodels/auth_viewmodel.dart';
 
@@ -24,9 +27,12 @@ class AppInitializer {
   }
 
   static Future<void> initializeRemaining() async {
+    // Location is asked for at launch — the app is built around "near you" —
+    // but never awaited: a cold GPS fix can take 20s and must not hold up the
+    // push wiring below. Screens that need it share the in-flight fix.
+    unawaited(_fetchStartupLocation());
     // Push-notification wiring and restored-session registration — do NOT
-    // block splash. No permission prompts here: notifications are asked for
-    // after login/signup, location when a screen first needs it.
+    // block splash. Notifications are asked for after login/signup, not here.
     // Each step is best-effort: a failure here (e.g. no APNS token yet on the
     // iOS Simulator) must not prevent the steps that follow from running.
     // Subscribed before FCM init so a late-arriving iOS token isn't missed.
@@ -38,6 +44,28 @@ class AppInitializer {
     }
     await _registerDeviceTokenIfSessionRestored();
     await _connectRealtimeIfSessionRestored();
+  }
+
+  /// Asks for location permission and takes the first fix at launch, cached on
+  /// [LocationHelper] so the home screens and the nearby search reuse it.
+  /// Best-effort: a denial or a missed fix just leaves the cache empty, and
+  /// each screen retries when it needs the location.
+  static Future<void> _fetchStartupLocation() async {
+    try {
+      final result = await LocationHelper.current(
+        timeLimit: const Duration(seconds: 20),
+      );
+      appLogger.i(
+        '[AppInitializer] Startup location — status: ${result.status.name}, '
+        'address: ${result.address}',
+      );
+    } catch (e, s) {
+      appLogger.e(
+        '[AppInitializer] Startup location failed',
+        error: e,
+        stackTrace: s,
+      );
+    }
   }
 
   /// Registers the FCM device token for a session already restored from

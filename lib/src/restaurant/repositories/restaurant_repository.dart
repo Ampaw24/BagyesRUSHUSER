@@ -137,9 +137,10 @@ class RestaurantRepository {
   }) async {
     appLogger.d('RestaurantRepository.getNearbyRestaurants → initiated');
     try {
-      final location = await LocationHelper.getCurrentLocation(
-        resolveAddress: false,
-      );
+      // The shared fix, not a fresh acquisition per call: it joins the launch
+      // fetch still in flight instead of racing it on its own 10s limit, which
+      // a cold GPS start can miss and silently fall back to open vendors.
+      final location = await LocationHelper.current();
       final position = location.position;
       if (position == null) {
         appLogger.w(

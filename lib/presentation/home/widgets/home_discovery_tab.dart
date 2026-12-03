@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -25,8 +27,11 @@ class HomeDiscoveryTab extends StatefulWidget {
   State<HomeDiscoveryTab> createState() => _HomeDiscoveryTabState();
 }
 
-class _HomeDiscoveryTabState extends State<HomeDiscoveryTab> {
+class _HomeDiscoveryTabState extends State<HomeDiscoveryTab>
+    with WidgetsBindingObserver {
   String? _currentLocation;
+  LocationStatus? _locationStatus;
+  bool _fetchingLocation = false;
   final PageController _bannerController = PageController();
   final ScrollController _scrollController = ScrollController();
   int _bannerIndex = 0;
@@ -34,6 +39,7 @@ class _HomeDiscoveryTabState extends State<HomeDiscoveryTab> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _fetchLocation();
     Future.delayed(const Duration(seconds: 4), _autoscrollBanner);
     _scrollController.addListener(_onScroll);
@@ -41,9 +47,20 @@ class _HomeDiscoveryTabState extends State<HomeDiscoveryTab> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _bannerController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// Coming back from Settings (or a permission dialog) after a miss retries
+  /// the fix, so enabling location there fixes the header without a restart.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _locationStatus != LocationStatus.success) {
+      _fetchLocation();
+    }
   }
 
   void _onScroll() {
@@ -69,41 +86,83 @@ class _HomeDiscoveryTabState extends State<HomeDiscoveryTab> {
     Future.delayed(const Duration(seconds: 4), _autoscrollBanner);
   }
 
+  /// Paints the best address available straight away, then settles on the
+  /// shared fix (the launch-time one when it is still in flight). One run at
+  /// a time, so a resume during a permission dialog can't start a second.
   Future<void> _fetchLocation() async {
-    var result = LocationHelper.cachedResult;
-
-    if (result == null || !result.isSuccess) {
-      // Paint an optimistic address instantly from the device's last cached
-      // fix (if any) while a fresh GPS fix is acquired below — a cold GPS
-      // start can otherwise leave the header stuck/blank for the full
-      // timeout.
-      final lastKnown = await LocationHelper.getLastKnownPosition();
-      if (lastKnown != null && mounted) {
-        final cachedAddress = await PlacesService.reverseGeocode(
-          lastKnown.latitude,
-          lastKnown.longitude,
-        );
-        if (mounted && cachedAddress != null && cachedAddress.isNotEmpty) {
-          setState(() => _currentLocation = cachedAddress);
+    if (_fetchingLocation) return;
+    _fetchingLocation = true;
+    try {
+      final cached = LocationHelper.cachedResult;
+      if (cached != null && cached.isSuccess) {
+        if (mounted) setState(() => _currentLocation = cached.address);
+      } else {
+        // Paint an optimistic address instantly from the device's last cached
+        // fix (if any) while a fresh GPS fix is acquired below — a cold GPS
+        // start can otherwise leave the header stuck/blank for the full
+        // timeout.
+        final lastKnown = await LocationHelper.getLastKnownPosition();
+        if (lastKnown != null && mounted) {
+          final cachedAddress = await PlacesService.reverseGeocode(
+            lastKnown.latitude,
+            lastKnown.longitude,
+          );
+          if (mounted && cachedAddress != null && cachedAddress.isNotEmpty) {
+            setState(() => _currentLocation = cachedAddress);
+          }
         }
       }
 
       // Give the fresh fix extra time — a cold GPS start can exceed the
       // 10s default.
-      result = await LocationHelper.current(
+      final result = await LocationHelper.current(
         timeLimit: const Duration(seconds: 20),
       );
+      if (!mounted) return;
 
-      if (!result.isSuccess) {
-        // Fresh fix failed/timed out. If we already painted a cached address
-        // above, keep it rather than overwriting with "Location unavailable".
-        if (_currentLocation != null) return;
-        if (mounted) setState(() => _currentLocation = result!.address);
-        return;
+      final recovered =
+          result.isSuccess &&
+          _locationStatus != null &&
+          _locationStatus != LocationStatus.success;
+      setState(() {
+        _locationStatus = result.status;
+        // A missed fix must not overwrite an address already painted above
+        // with "Location unavailable".
+        if (result.isSuccess) {
+          _currentLocation = result.address;
+        } else {
+          _currentLocation ??= result.address;
+        }
+      });
+      // The nearby list was built without a location; rebuild it now there is one.
+      if (recovered) {
+        unawaited(context.read<HomeDiscoveryViewModel>().refresh());
       }
+    } finally {
+      _fetchingLocation = false;
     }
+  }
 
-    if (mounted) setState(() => _currentLocation = result!.address);
+  bool get _locationNeedsAction =>
+      _locationStatus == LocationStatus.permissionDenied ||
+      _locationStatus == LocationStatus.permissionDeniedForever ||
+      _locationStatus == LocationStatus.serviceDisabled;
+
+  /// Turns a failed header into a way out: ask again, or open the Settings
+  /// screen where the user can allow it.
+  Future<void> _onLocationTap() async {
+    switch (_locationStatus) {
+      case LocationStatus.permissionDeniedForever:
+        await LocationHelper.openAppSettings();
+      case LocationStatus.serviceDisabled:
+        await LocationHelper.openLocationSettings();
+      case LocationStatus.permissionDenied ||
+          LocationStatus.timeout ||
+          LocationStatus.error:
+        await _fetchLocation();
+      case LocationStatus.success || null:
+        break;
+    }
   }
 
   /// Reloads the home data and, when signed in, the unread-notification badge.
@@ -187,13 +246,23 @@ class _HomeDiscoveryTabState extends State<HomeDiscoveryTab> {
                               ),
                               SizedBox(width: w * 0.01),
                               Expanded(
-                                child: Text(
-                                  _currentLocation ?? 'Fetching location...',
-                                  style: TextStyle(
-                                    fontSize: w * 0.03,
-                                    color: AppColors.textSecondary,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _onLocationTap,
+                                  child: Text(
+                                    _currentLocation == null
+                                        ? 'Fetching location...'
+                                        : _locationNeedsAction
+                                        ? '$_currentLocation · Tap to enable'
+                                        : _currentLocation!,
+                                    style: TextStyle(
+                                      fontSize: w * 0.03,
+                                      color: _locationNeedsAction
+                                          ? AppColors.primary
+                                          : AppColors.textSecondary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ],

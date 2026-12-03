@@ -40,10 +40,20 @@ class LocationHelper {
   static const _unavailableAddress = 'Location unavailable';
 
   /// The last successful fix obtained through [current]. Read it for an
-  /// instant paint; call [current] to get one when it's unset.
+  /// instant paint; call [current] to get one when it's unset or stale.
   static LocationResult? cachedResult;
 
   static Future<LocationResult>? _pendingCurrent;
+  static DateTime? _cachedAt;
+
+  /// How long a fix from [current] is reused before the next caller
+  /// re-acquires — long enough to share one fix across a launch, short enough
+  /// that a session left open while the user moves doesn't keep an old spot.
+  static const _maxFixAge = Duration(minutes: 10);
+
+  /// Time source for [_maxFixAge] — replaceable in tests.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
 
   /// How [current] gets a fresh fix — replaceable in tests, which have no
   /// GPS to ask.
@@ -51,18 +61,28 @@ class LocationHelper {
   static Future<LocationResult> Function(Duration timeLimit) acquire =
       (timeLimit) => getCurrentLocation(timeLimit: timeLimit);
 
-  /// The device's location — the cached fix when there is one, otherwise a
-  /// fresh one (asking for permission on first need), cached for the next
+  static bool get _cacheIsFresh {
+    final cachedAt = _cachedAt;
+    return cachedAt != null && clock().difference(cachedAt) < _maxFixAge;
+  }
+
+  /// The device's location — the cached fix while it is fresh, otherwise a
+  /// new one (asking for permission on first need), cached for the next
   /// caller. Concurrent callers share one acquisition and one reverse
   /// geocode. A failed attempt isn't cached, so the next call retries.
   static Future<LocationResult> current({
     Duration timeLimit = const Duration(seconds: 10),
   }) {
     final cached = cachedResult;
-    if (cached != null && cached.isSuccess) return Future.value(cached);
+    if (cached != null && cached.isSuccess && _cacheIsFresh) {
+      return Future.value(cached);
+    }
     return _pendingCurrent ??= acquire(timeLimit)
         .then((result) {
-          if (result.isSuccess) cachedResult = result;
+          if (result.isSuccess) {
+            cachedResult = result;
+            _cachedAt = clock();
+          }
           return result;
         })
         .whenComplete(() {

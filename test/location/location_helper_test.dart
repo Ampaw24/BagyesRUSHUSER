@@ -47,7 +47,10 @@ void main() {
     LocationHelper.cachedResult = null;
   });
 
-  tearDown(() => LocationHelper.cachedResult = null);
+  tearDown(() {
+    LocationHelper.cachedResult = null;
+    LocationHelper.clock = DateTime.now;
+  });
 
   test('concurrent callers share one acquisition', () async {
     LocationHelper.acquire = fake(_success);
@@ -72,6 +75,38 @@ void main() {
     expect(acquisitions, 1);
     expect(again.address, 'Osu, Accra');
     expect(LocationHelper.cachedResult?.isSuccess, isTrue);
+  });
+
+  test('a fix is reused for ten minutes, then the next caller re-acquires',
+      () async {
+    var now = DateTime(2026, 1, 1, 12);
+    LocationHelper.clock = () => now;
+    LocationHelper.acquire = fake(_success);
+
+    await LocationHelper.current();
+    now = now.add(const Duration(minutes: 9));
+    await LocationHelper.current();
+    expect(acquisitions, 1, reason: 'still fresh at 9 minutes');
+
+    now = now.add(const Duration(minutes: 2));
+    await LocationHelper.current();
+    expect(acquisitions, 2, reason: 'stale at 11 minutes');
+  });
+
+  test('a stale fix is still there to paint while the new one is acquired',
+      () async {
+    var now = DateTime(2026, 1, 1, 12);
+    LocationHelper.clock = () => now;
+    LocationHelper.acquire = fake(() => _success('Osu, Accra'));
+    await LocationHelper.current();
+
+    now = now.add(const Duration(minutes: 30));
+    LocationHelper.acquire = fake(() => _success('Airport, Accra'));
+    final refreshing = LocationHelper.current();
+
+    expect(LocationHelper.cachedResult?.address, 'Osu, Accra');
+    expect((await refreshing).address, 'Airport, Accra');
+    expect(LocationHelper.cachedResult?.address, 'Airport, Accra');
   });
 
   test('a failed attempt is not cached — the next caller retries', () async {

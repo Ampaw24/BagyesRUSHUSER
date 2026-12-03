@@ -1,6 +1,8 @@
 import 'package:gopady/constant/app_theme.dart';
 import 'package:gopady/core/common/app/current_user_provider.dart';
 import 'package:gopady/core/router/router.dart';
+import 'package:gopady/core/widgets/brand_watermark_background.dart';
+import 'package:gopady/core/widgets/network_avatar.dart';
 import 'package:gopady/src/auth/models/user.dart';
 import 'package:gopady/src/auth/viewmodels/auth_viewmodel.dart';
 import 'package:gopady/src/auth/views/widgets/guest_prompt.dart';
@@ -20,8 +22,6 @@ class Profile extends StatefulWidget {
 }
 
 class _ProfileState extends State<Profile> {
-  int _refreshTimestamp = DateTime.now().millisecondsSinceEpoch;
-
   @override
   void initState() {
     super.initState();
@@ -33,17 +33,6 @@ class _ProfileState extends State<Profile> {
   Future<void> _refreshProfile() async {
     if (!mounted) return;
     await context.read<AuthViewmodel>().fetchUserProfile();
-    if (mounted) {
-      setState(() {
-        _refreshTimestamp = DateTime.now().millisecondsSinceEpoch;
-      });
-    }
-  }
-
-  String _initialsOf(String fullName) {
-    final parts = fullName.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty || parts.first.isEmpty) return '?';
-    return parts.take(2).map((p) => p[0]).join().toUpperCase();
   }
 
   Future<void> _navigateToEditProfile() async {
@@ -67,28 +56,22 @@ class _ProfileState extends State<Profile> {
         _ProfileTile(
           icon: HugeIcons.strokeRoundedPolicy,
           label: 'Privacy Policy',
-          onTap: () => AppNavigator.toLegal(
-            context,
-            LegalDocument.privacyPolicy,
-          ),
+          onTap: () =>
+              AppNavigator.toLegal(context, LegalDocument.privacyPolicy),
           w: w,
         ),
         _ProfileTile(
           icon: HugeIcons.strokeRoundedLegalDocument01,
           label: 'Terms & Conditions',
-          onTap: () => AppNavigator.toLegal(
-            context,
-            LegalDocument.termsConditions,
-          ),
+          onTap: () =>
+              AppNavigator.toLegal(context, LegalDocument.termsConditions),
           w: w,
         ),
         _ProfileTile(
           icon: HugeIcons.strokeRoundedMoneyReceive01,
           label: 'Refund Policy',
-          onTap: () => AppNavigator.toLegal(
-            context,
-            LegalDocument.refundPolicy,
-          ),
+          onTap: () =>
+              AppNavigator.toLegal(context, LegalDocument.refundPolicy),
           w: w,
         ),
       ],
@@ -98,28 +81,31 @@ class _ProfileState extends State<Profile> {
   /// A guest gets sign-in/sign-up plus the items that need no account.
   Widget _buildGuest(double w) {
     return Scaffold(
-      backgroundColor: AppColors.scaffold,
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          w * 0.05,
-          w * 0.04,
-          w * 0.05,
-          FloatingNavBar.reservedHeight(context) + w * 0.04,
-        ),
-        children: [
-          _ProfileTitle(w: w),
-          SizedBox(height: w * 0.06),
-          GuestPrompt(
-            icon: HugeIcons.strokeRoundedUser,
-            title: 'Welcome to GoPady',
-            message: 'Sign in or create an account to order food, send '
-                'parcels and track your deliveries.',
-            onSignIn: () => AppNavigator.toLoginForResult(context),
-            onCreateAccount: () => AppNavigator.toCreateAccount(context),
+      backgroundColor: AppColors.cream,
+      body: BrandWatermarkBackground(
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            w * 0.05,
+            w * 0.04,
+            w * 0.05,
+            FloatingNavBar.reservedHeight(context) + w * 0.04,
           ),
-          SizedBox(height: w * 0.08),
-          _supportSection(w),
-        ],
+          children: [
+            _ProfileTitle(w: w),
+            SizedBox(height: w * 0.06),
+            GuestPrompt(
+              icon: HugeIcons.strokeRoundedUser,
+              title: 'Welcome to GoPady',
+              message:
+                  'Sign in or create an account to order food, send '
+                  'parcels and track your deliveries.',
+              onSignIn: () => AppNavigator.toLoginForResult(context),
+              onCreateAccount: () => AppNavigator.toCreateAccount(context),
+            ),
+            SizedBox(height: w * 0.08),
+            _supportSection(w),
+          ],
+        ),
       ),
     );
   }
@@ -134,99 +120,96 @@ class _ProfileState extends State<Profile> {
     final session = context.watch<CurrentUserProvider>();
     if (!session.isAuthenticated) return _buildGuest(w);
     final user = session.user;
-    final profile =
-        user?.profile is CustomerProfile ? user!.profile as CustomerProfile : null;
-    final fullName = [profile?.firstName, profile?.lastName]
-        .where((part) => part != null && part.isNotEmpty)
-        .join(' ');
-
-    final rawAvatarUrl = profile?.profilePictureUrl;
-    final avatarUrl = (rawAvatarUrl != null && rawAvatarUrl.isNotEmpty)
-        ? (rawAvatarUrl.contains('?')
-            ? '$rawAvatarUrl&t=$_refreshTimestamp'
-            : '$rawAvatarUrl?t=$_refreshTimestamp')
+    final profile = user?.profile is CustomerProfile
+        ? user!.profile as CustomerProfile
         : null;
+    final fullName = [
+      profile?.firstName,
+      profile?.lastName,
+    ].where((part) => part != null && part.isNotEmpty).join(' ');
 
     final email = user?.email ?? '';
 
     return Scaffold(
-      backgroundColor: AppColors.scaffold,
-      body: RefreshIndicator(
-        color: AppColors.primary,
-        onRefresh: _refreshProfile,
-        child: ListView(
-          padding: EdgeInsets.zero,
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            _Header(
-              w: w,
-              fullName: fullName.isNotEmpty ? fullName : (user?.phone ?? ''),
-              email: email,
-              avatarUrl: avatarUrl,
-              initials: _initialsOf(
-                fullName.isNotEmpty ? fullName : (user?.phone ?? '?'),
+      backgroundColor: AppColors.cream,
+      body: BrandWatermarkBackground(
+        child: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: _refreshProfile,
+          child: ListView(
+            padding: EdgeInsets.zero,
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              _Header(
+                w: w,
+                fullName: fullName.isNotEmpty ? fullName : (user?.phone ?? ''),
+                email: email,
+                // The URL embeds a fresh UUID per upload, so it is already
+                // cache-safe — a cache-buster would force a re-download every
+                // visit.
+                avatarUrl: profile?.profilePictureUrl,
+                onEdit: _navigateToEditProfile,
               ),
-              onEdit: _navigateToEditProfile,
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                w * 0.05,
-                w * 0.06,
-                w * 0.05,
-                FloatingNavBar.reservedHeight(context) + w * 0.04,
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  w * 0.05,
+                  w * 0.06,
+                  w * 0.05,
+                  FloatingNavBar.reservedHeight(context) + w * 0.04,
+                ),
+                child: Column(
+                  children: [
+                    _SectionCard(
+                      label: 'Account',
+                      w: w,
+                      tiles: [
+                        _ProfileTile(
+                          icon: HugeIcons.strokeRoundedUser,
+                          label: 'Personal Information',
+                          onTap: _navigateToEditProfile,
+                          w: w,
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: w * 0.05),
+                    _SectionCard(
+                      label: 'Orders & Wallet',
+                      w: w,
+                      tiles: [
+                        _ProfileTile(
+                          icon: HugeIcons.strokeRoundedReceiptDollar,
+                          label: 'Order History',
+                          onTap: () => context.push(AppRoutes.orderHistory),
+                          w: w,
+                        ),
+                        _ProfileTile(
+                          icon: HugeIcons.strokeRoundedTransactionHistory,
+                          label: 'Transactions',
+                          onTap: () => context.push(AppRoutes.wallet),
+                          w: w,
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: w * 0.05),
+                    _supportSection(w),
+                    SizedBox(height: w * 0.05),
+                    _SectionCard(
+                      w: w,
+                      tiles: [
+                        _ProfileTile(
+                          icon: HugeIcons.strokeRoundedDoor01,
+                          label: 'Log Out',
+                          color: AppColors.error,
+                          onTap: () => confirmLogout(context),
+                          w: w,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              child: Column(
-                children: [
-                  _SectionCard(
-                    label: 'Account',
-                    w: w,
-                    tiles: [
-                      _ProfileTile(
-                        icon: HugeIcons.strokeRoundedUser,
-                        label: 'Personal Information',
-                        onTap: _navigateToEditProfile,
-                        w: w,
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: w * 0.05),
-                  _SectionCard(
-                    label: 'Orders & Wallet',
-                    w: w,
-                    tiles: [
-                      _ProfileTile(
-                        icon: HugeIcons.strokeRoundedReceiptDollar,
-                        label: 'Order History',
-                        onTap: () => context.push(AppRoutes.orderHistory),
-                        w: w,
-                      ),
-                      _ProfileTile(
-                        icon: HugeIcons.strokeRoundedTransactionHistory,
-                        label: 'Transactions',
-                        onTap: () => context.push(AppRoutes.wallet),
-                        w: w,
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: w * 0.05),
-                  _supportSection(w),
-                  SizedBox(height: w * 0.05),
-                  _SectionCard(
-                    w: w,
-                    tiles: [
-                      _ProfileTile(
-                        icon: HugeIcons.strokeRoundedDoor01,
-                        label: 'Log Out',
-                        color: AppColors.error,
-                        onTap: () => confirmLogout(context),
-                        w: w,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -240,7 +223,6 @@ class _Header extends StatelessWidget {
   final String fullName;
   final String email;
   final String? avatarUrl;
-  final String initials;
   final VoidCallback onEdit;
 
   const _Header({
@@ -248,16 +230,13 @@ class _Header extends StatelessWidget {
     required this.fullName,
     required this.email,
     required this.avatarUrl,
-    required this.initials,
     required this.onEdit,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
+    return Padding(
       padding: EdgeInsets.fromLTRB(w * 0.05, w * 0.04, w * 0.05, w * 0.06),
-      color: AppColors.scaffold,
       child: Column(
         children: [
           Row(
@@ -286,24 +265,14 @@ class _Header extends StatelessWidget {
             onTap: onEdit,
             child: Stack(
               children: [
-                CircleAvatar(
-                  key: ValueKey(avatarUrl),
-                  radius: w * 0.14,
+                // Initials while the photo loads or if it fails — never a
+                // blank circle.
+                NetworkAvatar(
+                  name: fullName,
+                  size: w * 0.28,
+                  photoUrl: avatarUrl,
                   backgroundColor: AppColors.primary,
-                  backgroundImage:
-                      avatarUrl != null && avatarUrl!.isNotEmpty
-                          ? NetworkImage(avatarUrl!)
-                          : null,
-                  child: avatarUrl == null || avatarUrl!.isEmpty
-                      ? Text(
-                          initials,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: w * 0.09,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        )
-                      : null,
+                  foregroundColor: Colors.white,
                 ),
                 Positioned(
                   bottom: 0,
